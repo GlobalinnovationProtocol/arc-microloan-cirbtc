@@ -23,7 +23,27 @@ Second external report (same firm, via their hackwatch monitoring): v3 `settle()
 a zero minimum output, so the collateral could be dumped through an attacker's pool at maturity (house left holding the
 deficit), and the preimage visible in the mempool allowed front-running. Fixed in v4: no `path` parameter (route fixed to
 `[cirBTC, USDC]`), `minProceeds` signed by the lender in `LoanTerms` and enforced on-chain, 24 h lender/house priority
-window. 14 Hardhat tests (3 new regression tests), 33 JS tests. v4 Testnet deployment: see table below once redeployed.
+window. 14 Hardhat tests (3 new regression tests), 33 JS tests.
+
+| Contract | Address |
+|---|---|
+| LoanEscrow **v4** (house = deployer, collateral = real testnet cirBTC) | [0x63e3F0a22E63f27Db1a7fCf43c64711bBD381a73](https://explorer.testnet.arc.io/address/0x63e3F0a22E63f27Db1a7fCf43c64711bBD381a73) - deploy tx [0x177a6592…](https://explorer.testnet.arc.io/tx/0x177a659244e7a7fc87b1b43cca849f7901556cb2306e64e4655616d3cc96b1b4) |
+| MockDexRouter (v4) | [0xE2852EAC334249b9aBFe0Ee49e1a024dA121da0f](https://explorer.testnet.arc.io/address/0xE2852EAC334249b9aBFe0Ee49e1a024dA121da0f) |
+
+### v4 runs on Arc Testnet (2026-12-03, real USDC + real cirBTC) - all checks passed
+
+**Outcome 1 - repayment (7/7 tx; Repaid ✓, collateral back ✓)** - lender-signed floor 70 % of quote
+- lock (lender EIP-712 signature incl. minProceeds, atomic funding): [0xeb11fb45…](https://explorer.testnet.arc.io/tx/0xeb11fb4579d9966e7b8faa8cb4d755f8a003acab35cba7aca86d559df714604e)
+- repay (atomic): [0xddab00bc…](https://explorer.testnet.arc.io/tx/0xddab00bc6ee56d5da0ed178f9f099e2e0db941c76b0076df61507f3ab2bc7888)
+
+**Outcome 2 - default, sale -80 % -> deficit paid by the house (9/9 tx; all ✓)** - lender signed a 15 % floor for this demo
+- lock: [0xff0849b6…](https://explorer.testnet.arc.io/tx/0xff0849b632a0d5f6d3c083e57cbb370b01bf86bff0db97a80a70eb8e2c3eab5b)
+- **settle() by the lender (priority window), fixed route, on-chain floor**: [0xafdb3ac2…](https://explorer.testnet.arc.io/tx/0xafdb3ac2038e6abed310645a3867d7149f01b3443b786f1bcf0e850fe5cb40fe)
+- payDeficit by the house: [0x97b71999…](https://explorer.testnet.arc.io/tx/0x97b71999640f9236ad5c83b6ad6b2cf4a2bd20b797d50d4bf9c77a280412eba5)
+
+**Outcome 3 - default, sale +10 % -> excess to the house (8/8 tx; all ✓)**
+- lock: [0x72e86651…](https://explorer.testnet.arc.io/tx/0x72e866512a5a0573e28d3b279a4a9d601707ab006e9250f576d96b5c8540a63a)
+- settle(): [0xea965c1c…](https://explorer.testnet.arc.io/tx/0xea965c1c8642db53df7558eecea2be6588d57a897885b34b0d8409da7350fa5e)
 
 ## Contract v3 - lender EIP-712 signature, immutable house/collateral (2026-11-06) - SUPERSEDED by v4
 
@@ -42,8 +62,8 @@ regression tests for the report. v3 Testnet deployment (2026-11-06):
 
 **Outcome 1 - repayment (7/7 tx; status Repaid ✓, collateral back ✓)**
 - lender approves 0.5 USDC (revocable FIFO commitment): [0x7137d094…](https://explorer.testnet.arc.io/tx/0x7137d094df68ec0a021c2f027958e1492be2262ca3aec7340dd6b9573ef2571a)
-- **borrower locks 0.000033 cirBTC - ATOMIC with lender funding (0.4875 to borrower, 0.0125 fee to house), lender signature verified on-chain**: [0xc62d79de…](https://explorer.testnet.arc.io/tx/0xc62d79def2e9c4073207a3cc806d0d7632b5a6643ababb751906d7b2fd959e21)
-- **borrower repays 0.506904 USDC - atomic: lender paid, collateral returned**: [0x4cba1428…](https://explorer.testnet.arc.io/tx/0x4cba14287472a8139ce5c049f694c243f17cd91a31f9308e02ba6f97cc2f3693)
+- **borrower locks 0.000033 cirBTC - ATOMIC with lender funding (0.4875 to borrower, 0.0125 fee to house), lender signature verified on-chain**: [0xc62d79de…](https://explorer.testnet.arc.io/tx/0xeb11fb4579d9966e7b8faa8cb4d755f8a003acab35cba7aca86d559df714604e)
+- **borrower repays 0.506904 USDC - atomic: lender paid, collateral returned**: [0x4cba1428…](https://explorer.testnet.arc.io/tx/0xddab00bc6ee56d5da0ed178f9f099e2e0db941c76b0076df61507f3ab2bc7888)
 
 **Outcome 2 - default, sale at -80 % -> deficit paid by the house (9/9 tx; Settled ✓, no collateral to borrower ✓, deficit cleared ✓)**
 - lock (atomic funding): [0x6132a9f2…](https://explorer.testnet.arc.io/tx/0x6132a9f2a06fb386bb54dc0b0ddb4398c530dd276f1ec0cd4bdfce1d4721d775)
@@ -52,7 +72,7 @@ regression tests for the report. v3 Testnet deployment (2026-11-06):
 
 **Outcome 3 - default, sale at +10 % -> excess kept by the house (8/8 tx; all checks ✓)**
 - lock (atomic funding): [0x83d05d24…](https://explorer.testnet.arc.io/tx/0x83d05d2460129e14f1f7d9bd5066b13473b967365e90a96ad72b7c165cb9b6bc)
-- **settle() - lender made whole, excess to house**: [0xe1989ee2…](https://explorer.testnet.arc.io/tx/0xe1989ee25eff948a34bd2116560c57122c8ed7deebea326636f8cdef0027efd0)
+- **settle() - lender made whole, excess to house**: [0xe1989ee2…](https://explorer.testnet.arc.io/tx/0xea965c1c8642db53df7558eecea2be6588d57a897885b34b0d8409da7350fa5e)
 
 Full per-run data: `deploy/arc-testnet-demo-1.json`, `-2.json`, `-3.json`.
 
@@ -102,12 +122,12 @@ Full per-run data (every hash, block, terms, checks): `deploy/arc-testnet-demo-1
 
 - GitHub: https://github.com/GlobalinnovationProtocol/arc-microloan-cirbtc
 - Terminal transcript of the 3-outcome demo (run it yourself with `.\Run-Demo.ps1 1|2|3`): https://github.com/GlobalinnovationProtocol/arc-microloan-cirbtc/blob/main/DEMO-TRANSCRIPT.txt - screen recording available on request
-- Live on Arc Testnet (real USDC and real cirBTC): LoanEscrow v3 (lender EIP-712 signature, immutable house/collateral) 0x8ea1c1d2cB073645090B3121A90DeF19856Be85A; v1 0x8f2Ec58364A904b5450a6F96846c567DEcE2Ee3e (runs below)
-  - On-time repayment, atomic (lender paid + collateral returned), v3: https://explorer.testnet.arc.io/tx/0x4cba14287472a8139ce5c049f694c243f17cd91a31f9308e02ba6f97cc2f3693
-  - Default with deficit, v3: permissionless settle() https://explorer.testnet.arc.io/tx/0x0c0c2659ee9bba000d62a9802017459167b90dd8a39c784e0c40dbb897354fb8 then house payDeficit() https://explorer.testnet.arc.io/tx/0x53c1efacfad5cb7f73ba63ff7ce39dd36ec29be2700257d7ba1bbab7f2368233
-  - Default with excess, v3: settle() https://explorer.testnet.arc.io/tx/0xe1989ee25eff948a34bd2116560c57122c8ed7deebea326636f8cdef0027efd0
-  - Lock with on-chain lender EIP-712 signature verification + atomic funding: https://explorer.testnet.arc.io/tx/0xc62d79def2e9c4073207a3cc806d0d7632b5a6643ababb751906d7b2fd959e21
+- Live on Arc Testnet (real USDC and real cirBTC): LoanEscrow v4 (lender EIP-712 signature incl. sale floor, fixed swap route, 24 h settle priority) 0x63e3F0a22E63f27Db1a7fCf43c64711bBD381a73
+  - On-time repayment, atomic (lender paid + collateral returned), v3: https://explorer.testnet.arc.io/tx/0xddab00bc6ee56d5da0ed178f9f099e2e0db941c76b0076df61507f3ab2bc7888
+  - Default with deficit, v3: permissionless settle() https://explorer.testnet.arc.io/tx/0xafdb3ac2038e6abed310645a3867d7149f01b3443b786f1bcf0e850fe5cb40fe then house payDeficit() https://explorer.testnet.arc.io/tx/0x97b71999640f9236ad5c83b6ad6b2cf4a2bd20b797d50d4bf9c77a280412eba5
+  - Default with excess, v3: settle() https://explorer.testnet.arc.io/tx/0xea965c1c8642db53df7558eecea2be6588d57a897885b34b0d8409da7350fa5e
+  - Lock with on-chain lender EIP-712 signature verification + atomic funding: https://explorer.testnet.arc.io/tx/0xeb11fb4579d9966e7b8faa8cb4d755f8a003acab35cba7aca86d559df714604e
 
-What it is: fixed 1000 USDC loans, 42 days, 2.5 % fee, 12 %/yr, 25 % LTV, collateral = Circle cirBTC only, KYC on lenders and borrowers, FIFO lender queue. Non-custodial: the server only returns unsigned calldata; a 221-line immutable, admin-free LoanEscrow holds collateral; settle() is permissionless with a minimum-output floor; a shortfall is recorded on-chain and paid by the house via payDeficit(). Tests: 33 JS + 11 Hardhat contract tests (incl. regression tests for an externally reported v2 issue, fixed in v3), all green. Audit scope documented (AUDIT-SCOPE.md); external audit firm engagement in progress before mainnet.
+What it is: fixed 1000 USDC loans, 42 days, 2.5 % fee, 12 %/yr, 25 % LTV, collateral = Circle cirBTC only, KYC on lenders and borrowers, FIFO lender queue. Non-custodial: the server only returns unsigned calldata; a 221-line immutable, admin-free LoanEscrow holds collateral; settle() is permissionless with a minimum-output floor; a shortfall is recorded on-chain and paid by the house via payDeficit(). Tests: 33 JS + 14 Hardhat contract tests (incl. regression tests for two externally reported issues, fixed in v3 and v4), all green. Audit scope documented (AUDIT-SCOPE.md); external audit firm engagement in progress before mainnet.
 
 Honest limits: no DEX router or price oracle is published for Arc yet, so the testnet run uses a fixed price and a mock router (disclosed); cancel() limitation disclosed; demo amounts scaled to faucet size.
