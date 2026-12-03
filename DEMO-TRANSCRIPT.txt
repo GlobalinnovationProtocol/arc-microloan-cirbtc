@@ -1,5 +1,5 @@
-# Terminal transcript - Arc micro-loan demo (local Hardhat chain), 2026-11-06T16:38Z
-# Same as: .\Run-Demo.ps1 1 / 2 / 3  (production code; lender signs the LoanTerms (EIP-712), funding atomic with lock())
+# Terminal transcript - Arc micro-loan demo (local Hardhat chain), 2026-12-03T13:57Z
+# Same as: .\Run-Demo.ps1 1 / 2 / 3  (contract v4: lender signs LoanTerms incl. minProceeds; fixed route; 24h settle priority)
 
 ################ OUTCOME 1 ################
 
@@ -48,8 +48,8 @@ Read this before continuing. By accepting you confirm that you are an adult who 
   LoanEscrow       0xCf7Ed3AccA5a467e9e704C703E8D87F634fB0Fc9  (one contract, collateral token is a per-loan parameter)
 
 == LIVE PRICE CHECK (this demo's block-timestamp price feed, same stability rule as production) ==
-  Sample 1: 60000.000000 USDC/cirBTC @ block time 1793983113
-  Sample 2: 60000.000000 USDC/cirBTC @ block time 1793983173
+  Sample 1: 60000.000000 USDC/cirBTC @ block time 1796306242
+  Sample 2: 60000.000000 USDC/cirBTC @ block time 1796306302
   PRICE STABLE: OK
 
 Terms: {
@@ -62,53 +62,51 @@ Terms: {
 
 == FUNDING (mock tokens; Hardhat Network accounts, no real funds) ==
   [VERIFIED] mint borrower collateral
-      block 6, tx 0x2da0ca7e36829617bda7d4860ee27734c80e283aeefbc9ad55fbaf9ac0ea3d63
+      block 6, tx 0x060287c5457e6ff70c3556e8ab8044d4cbddfbce4dd89d1f77751b833172227f
       (local Hardhat node -- no public explorer; Arc mainnet explorer URL is an unverified placeholder, see src/params.js ARC_EXPLORER_TX_URL)
   [VERIFIED] mint borrower USDC for fee+interest
-      block 7, tx 0xfa29299eb02acf51e7cec52acdadf13f46dbc5445f822534d692a08aed720a57
+      block 7, tx 0xa2771f4a5f56acfc300a5f04c765db786c06813a227c923126fe2f333ff2be01
       (local Hardhat node -- no public explorer; Arc mainnet explorer URL is an unverified placeholder, see src/params.js ARC_EXPLORER_TX_URL)
   [VERIFIED] mint router USDC (so it can pay out swap proceeds on default)
-      block 8, tx 0xcbfc8280f1e2f9a9c61cd18d5de5f736cd873f633f80c61f57230256e57955cd
+      block 8, tx 0x46737481a9b9c2ea3368a1a7a7dc4aa6153e2654ac03d7fbdbb96641fc66c63f
       (local Hardhat node -- no public explorer; Arc mainnet explorer URL is an unverified placeholder, see src/params.js ARC_EXPLORER_TX_URL)
   [VERIFIED] mint house USDC (so it can cover payDeficit() if the sale falls short)
-      block 9, tx 0x184f6adad1d3ff53812e5158acb5f5dcbeea41223a8fdd9861201904739030fc
+      block 9, tx 0x3863cc2c0611951fc2eb970e3c1f3d43600d966ad5453acf8c842124ec7a083e
       (local Hardhat node -- no public explorer; Arc mainnet explorer URL is an unverified placeholder, see src/params.js ARC_EXPLORER_TX_URL)
 
 == KYC AND FIFO LENDER QUEUE ==
   approved: lender1, lender2, borrower. house/keeper are not approved.
   unapproved address refused from the queue: lender not KYC-approved
   [VERIFIED] mint lender1 principal
-      block 10, tx 0xb2ce487d2f5c5e1b6b9dbeadedbb6c989710069daed6be088fe322f2a3907ef9
+      block 10, tx 0x4e3361f13307751476a62b3ceeb4d3cdd86520d7a096febf37a625fb6b4724fe
       (local Hardhat node -- no public explorer; Arc mainnet explorer URL is an unverified placeholder, see src/params.js ARC_EXPLORER_TX_URL)
   lender1 funded 1000.000000 USDC -> FIFO rank #1
   [VERIFIED] mint lender2 principal
-      block 11, tx 0x2d2efc32ddba1cbf7fd11ed20790ebdf928d0ba9997eef2294d8051552aba840
+      block 11, tx 0x5459ab4fc702c5cb80f43d11ceac3aa3c45da3bc2c655952b29429e1e881dbaf
       (local Hardhat node -- no public explorer; Arc mainnet explorer URL is an unverified placeholder, see src/params.js ARC_EXPLORER_TX_URL)
   lender2 funded 1000.000000 USDC -> FIFO rank #2
   rank #1 serves the loan: lender1 (0x90f79bf6eb2c4f870365e785982e1f101e93b906); 1 still waiting
 
 == QUOTE -> LOCK (the exact unsigned payloads /loan/request returns, signed and sent here by the demo wallets) ==
-  lender signs the exact loan terms (EIP-712): 0x610bebc97e5c858838... -- without this, lock() refuses to touch the lender's USDC
+  lender-signed default-sale floor (minProceeds): 2800.014000 USDC (70% of quote) -- enforced on-chain in settle()
+  lender signs the exact loan terms (EIP-712): 0x982b54be1d652acdd6... -- without this, lock() refuses to touch the lender's USDC
   [VERIFIED] lender approves LoanEscrow for 1000.000000 USDC (revocable FIFO commitment)
-      block 12, tx 0x0f409f60c29da31a337091e72f22dcdccff515d9b74c8cf548a59319245fdb4e
+      block 12, tx 0x66562cc4c07b22200b1e893ec2a5de7c7b3cad2926ddc6d8938675fa80258d18
       (local Hardhat node -- no public explorer; Arc mainnet explorer URL is an unverified placeholder, see src/params.js ARC_EXPLORER_TX_URL)
   [VERIFIED] borrower approves LoanEscrow for collateral
-      block 13, tx 0x13c1d2c6a27db4169e4b3350d341b10cf781c9a1aa22674ac2e48f2b8f8465dc
+      block 13, tx 0x1c212f6a43b1bf89ee5664dd52231953e8d234e928b36314b2f2cadefddb4cde
       (local Hardhat node -- no public explorer; Arc mainnet explorer URL is an unverified placeholder, see src/params.js ARC_EXPLORER_TX_URL)
   [VERIFIED] borrower locks 0.066667 cirBTC -- ATOMIC: collateral in, 975.000000 USDC lender -> borrower, 25.000000 USDC fee lender -> house
-      block 14, tx 0x742a6c38d4c9d427d97a8359256093d96bac4f68b6e440d941fa03866e30cc66
+      block 14, tx 0x53142d04abac0ee24985bd6524324c8ae8d7933cbd7399e3e5b136019aaa42dc
       (local Hardhat node -- no public explorer; Arc mainnet explorer URL is an unverified placeholder, see src/params.js ARC_EXPLORER_TX_URL)
   (24 h IP limit starts here, after this validated lock, in the real HTTP server)
 
-Outcome at the term:
-  1) Borrower repays in full
-  2) Default, sale in DEFICIT (house pays the difference)
-  3) Default, sale with EXCESS (house keeps it)
+Outcome at the term: 1) Borrower repays in full
   [VERIFIED] borrower approves LoanEscrow for repayment
-      block 15, tx 0x4d70e05e97b695847ea05ab87373b8c90a6f75ed3f47cfa06806f50b3dfbdf19
+      block 15, tx 0x2e51c503634ed8ebfeb99abf202858b23596e18c22153e402b4b3a33c17744d3
       (local Hardhat node -- no public explorer; Arc mainnet explorer URL is an unverified placeholder, see src/params.js ARC_EXPLORER_TX_URL)
   [VERIFIED] borrower repays 1013.808219 USDC (principal + interest) -- atomic: lender paid and collateral returned in one call
-      block 16, tx 0x4770466267e3b261cf6d51d2afbf7f059ed1b87fbb3ad9fbb8e71135c6e4c5a0
+      block 16, tx 0x9bc51b627d8031d37ff02d136ea985cbfa4f55d1ab014a4028858c563c304192
       (local Hardhat node -- no public explorer; Arc mainnet explorer URL is an unverified placeholder, see src/params.js ARC_EXPLORER_TX_URL)
 
 == FINAL BALANCES (re-read on-chain; mock USDC) ==
@@ -171,8 +169,8 @@ Read this before continuing. By accepting you confirm that you are an adult who 
   LoanEscrow       0x0DCd1Bf9A1b36cE34237eEaFef220932846BCD82  (one contract, collateral token is a per-loan parameter)
 
 == LIVE PRICE CHECK (this demo's block-timestamp price feed, same stability rule as production) ==
-  Sample 1: 60000.000000 USDC/cirBTC @ block time 1793983190
-  Sample 2: 60000.000000 USDC/cirBTC @ block time 1793983251
+  Sample 1: 60000.000000 USDC/cirBTC @ block time 1796306318
+  Sample 2: 60000.000000 USDC/cirBTC @ block time 1796306378
   PRICE STABLE: OK
 
 Terms: {
@@ -185,48 +183,46 @@ Terms: {
 
 == FUNDING (mock tokens; Hardhat Network accounts, no real funds) ==
   [VERIFIED] mint borrower collateral
-      block 22, tx 0xf94eff9e0ec7801acc9db066ae055d282ad560207d48caf7c5df152f5aa5e449
+      block 22, tx 0x96b1a419cfeaaea8e0d8e06ed85b5b2d8757ff3bd103d88af902af8430e79a5f
       (local Hardhat node -- no public explorer; Arc mainnet explorer URL is an unverified placeholder, see src/params.js ARC_EXPLORER_TX_URL)
   [VERIFIED] mint borrower USDC for fee+interest
-      block 23, tx 0x461f6c862e94e120a0aabd6e084a3df989d35a7fab91a6004190e8d6a1ab66c9
+      block 23, tx 0xb8355a2e38ea44fc4bb36b5eb68d0916783214aab4a8c6247a8f1812a79f9e90
       (local Hardhat node -- no public explorer; Arc mainnet explorer URL is an unverified placeholder, see src/params.js ARC_EXPLORER_TX_URL)
   [VERIFIED] mint router USDC (so it can pay out swap proceeds on default)
-      block 24, tx 0x2b6d2518d8f140f18e942e8c54d5286ac26e8c0cbbc74b0b32b5fda90917b339
+      block 24, tx 0x5cff8a030e44069e364c4a446727a519027d91a7acf028fdfdf27ce9ea37be44
       (local Hardhat node -- no public explorer; Arc mainnet explorer URL is an unverified placeholder, see src/params.js ARC_EXPLORER_TX_URL)
   [VERIFIED] mint house USDC (so it can cover payDeficit() if the sale falls short)
-      block 25, tx 0xf3e1040c98ed59d452dca9ac18e59881f50bdb579483aaf9d6fd459fab768ac2
+      block 25, tx 0x9fa79ccccb477c01e27bb879ef6cc46dde917cb1a08e8624e4cdb50656039119
       (local Hardhat node -- no public explorer; Arc mainnet explorer URL is an unverified placeholder, see src/params.js ARC_EXPLORER_TX_URL)
 
 == KYC AND FIFO LENDER QUEUE ==
   approved: lender1, lender2, borrower. house/keeper are not approved.
   unapproved address refused from the queue: lender not KYC-approved
   [VERIFIED] mint lender1 principal
-      block 26, tx 0x0e026fea4740ff10c45a44963b114c9a50b0ee1d6c610cf18072dd91c3a3c6cd
+      block 26, tx 0x1a110425f2b8beb7e7f0d16ce0d990b8c9bf3180a305ad5844da47954215d3a3
       (local Hardhat node -- no public explorer; Arc mainnet explorer URL is an unverified placeholder, see src/params.js ARC_EXPLORER_TX_URL)
   lender1 funded 1000.000000 USDC -> FIFO rank #1
   [VERIFIED] mint lender2 principal
-      block 27, tx 0x400028c834222ba578830350f0d0613cd6d1f60a65192927e7fe2c929c337d32
+      block 27, tx 0xada5ba8323dbc8f3cb45c0bd21a08afe93f5b930782d8b2ee058cfa5a33f7aef
       (local Hardhat node -- no public explorer; Arc mainnet explorer URL is an unverified placeholder, see src/params.js ARC_EXPLORER_TX_URL)
   lender2 funded 1000.000000 USDC -> FIFO rank #2
   rank #1 serves the loan: lender1 (0x90f79bf6eb2c4f870365e785982e1f101e93b906); 1 still waiting
 
 == QUOTE -> LOCK (the exact unsigned payloads /loan/request returns, signed and sent here by the demo wallets) ==
-  lender signs the exact loan terms (EIP-712): 0x81243ab79f3314bf8c... -- without this, lock() refuses to touch the lender's USDC
+  lender-signed default-sale floor (minProceeds): 600.003000 USDC (15% of quote) -- enforced on-chain in settle()
+  lender signs the exact loan terms (EIP-712): 0x1fe372b7e34f561dd7... -- without this, lock() refuses to touch the lender's USDC
   [VERIFIED] lender approves LoanEscrow for 1000.000000 USDC (revocable FIFO commitment)
-      block 28, tx 0x11b9de1d0493c522372897aedaa7713f8e899ed701675f2508689bdeb09ef9e0
+      block 28, tx 0x6bfb1eae0aae8601a6f9307825861ea01a7b2b94fa0845f4e6b6c0ff41af988f
       (local Hardhat node -- no public explorer; Arc mainnet explorer URL is an unverified placeholder, see src/params.js ARC_EXPLORER_TX_URL)
   [VERIFIED] borrower approves LoanEscrow for collateral
-      block 29, tx 0x99789115826bb0a2ff06c0b6e5dc39b199de4e7aea0c827cdf585f0132a4998f
+      block 29, tx 0x467093ba865c96bb1ebe5bc1bccb2de7fa847c78b9c48adb642f2a0609c8086b
       (local Hardhat node -- no public explorer; Arc mainnet explorer URL is an unverified placeholder, see src/params.js ARC_EXPLORER_TX_URL)
   [VERIFIED] borrower locks 0.066667 cirBTC -- ATOMIC: collateral in, 975.000000 USDC lender -> borrower, 25.000000 USDC fee lender -> house
-      block 30, tx 0xefe4b4b2dd997f076d5fe03b96a11322555a7a17a9d0450a19dcc00d46257cb2
+      block 30, tx 0xb6240eabc7d09aa333e658e551b7d7ea6d29ae1c1969a2e560ecdd3e72d67380
       (local Hardhat node -- no public explorer; Arc mainnet explorer URL is an unverified placeholder, see src/params.js ARC_EXPLORER_TX_URL)
   (24 h IP limit starts here, after this validated lock, in the real HTTP server)
 
-Outcome at the term:
-  1) Borrower repays in full
-  2) Default, sale in DEFICIT (house pays the difference)
-  3) Default, sale with EXCESS (house keeps it)
+Outcome at the term: 2) Default, sale in DEFICIT (house pays the difference)
 
 Default. Modelled on-chain sale price 12000.000000 (-80% vs quoted) on 0.066667 cirBTC
   Expected settlement, line by line (USDC):
@@ -235,21 +231,20 @@ Default. Modelled on-chain sale price 12000.000000 (-80% vs quoted) on 0.066667 
     House keeps the excess     0.000000
     Borrower receives          0.000000  (collateral is lost; the loan principal is not repaid)
   [VERIFIED] set mock DEX rate so the swap clears at ~12000.000000 USDC per cirBTC
-      block 31, tx 0x788c41c148fcba6364a03716e0e8ab5856fc822342e6b06220bf439c450586f1
+      block 31, tx 0xfaf28ffc4303c7ee4d0142f5b984eb68ff0ca68ee42b612cdf9921059a356651
       (local Hardhat node -- no public explorer; Arc mainnet explorer URL is an unverified placeholder, see src/params.js ARC_EXPLORER_TX_URL)
   finish-after: 16s of simulated time remaining
   finish-after: 11s of simulated time remaining
-  finish-after: 6s of simulated time remaining
-  finish-after: 1s of simulated time remaining
-  [VERIFIED] settle() -- permissionless: this demo's "keeper" account pays gas only, holds no funds, has no special contract permission
-      block 36, tx 0xebb5c9edd059a5b38b8045001734a019ccf915c2e7d81e04968d62aa7be848ae
+  finish-after: 5s of simulated time remaining
+  [VERIFIED] settle() by the lender (24 h lender/house priority window after maturity; anyone may call afterwards) -- fixed route [cirBTC, USDC], floor = max(caller min, lender-signed minProceeds)
+      block 35, tx 0xd09f5a42a3ffaad6f9b94f4f9960712ff4b249804bec702a40d14180934badd8
       (local Hardhat node -- no public explorer; Arc mainnet explorer URL is an unverified placeholder, see src/params.js ARC_EXPLORER_TX_URL)
   DeficitRecorded: 213.804219 USDC owed by the house
   [VERIFIED] house approves LoanEscrow for the deficit
-      block 37, tx 0x46f288df77541799e550be3bf71bcdd8c3bc5b4c80cdeaa5e9653124fcc81510
+      block 36, tx 0xe3fc9273c682792ac37e358dcf097532740f83893f7e855b8130a49bb8a5f031
       (local Hardhat node -- no public explorer; Arc mainnet explorer URL is an unverified placeholder, see src/params.js ARC_EXPLORER_TX_URL)
   [VERIFIED] house pays the deficit (payDeficit) -- the human-in-the-loop control
-      block 38, tx 0x8299754b62a49798733788ed2db2b49fcb5bc424898eafabe7e5654fd13cc324
+      block 37, tx 0x424050b6d36b1c96f53b3f53374fa08f89ad2b63099aa7e912b18326983b875c
       (local Hardhat node -- no public explorer; Arc mainnet explorer URL is an unverified placeholder, see src/params.js ARC_EXPLORER_TX_URL)
 
 == FINAL BALANCES (re-read on-chain; mock USDC) ==
@@ -314,8 +309,8 @@ Read this before continuing. By accepting you confirm that you are an adult who 
   LoanEscrow       0xa85233C63b9Ee964Add6F2cffe00Fd84eb32338f  (one contract, collateral token is a per-loan parameter)
 
 == LIVE PRICE CHECK (this demo's block-timestamp price feed, same stability rule as production) ==
-  Sample 1: 60000.000000 USDC/cirBTC @ block time 1793983287
-  Sample 2: 60000.000000 USDC/cirBTC @ block time 1793983347
+  Sample 1: 60000.000000 USDC/cirBTC @ block time 1796306412
+  Sample 2: 60000.000000 USDC/cirBTC @ block time 1796306472
   PRICE STABLE: OK
 
 Terms: {
@@ -328,48 +323,46 @@ Terms: {
 
 == FUNDING (mock tokens; Hardhat Network accounts, no real funds) ==
   [VERIFIED] mint borrower collateral
-      block 44, tx 0xc0b6f53fcc9726f5d6de25472da6aa8067382562358650be755c29195b88bb0d
+      block 43, tx 0x714552682b9fa1e0e0c2770cdf3fa5ddfcff066bb8c1bdec9e048162ef318441
       (local Hardhat node -- no public explorer; Arc mainnet explorer URL is an unverified placeholder, see src/params.js ARC_EXPLORER_TX_URL)
   [VERIFIED] mint borrower USDC for fee+interest
-      block 45, tx 0x1afd3aa4e89e9bbc4c6d1f4fc735bc9bc1c8b0b6701840eed9cba7bdb6d13d1f
+      block 44, tx 0xb1b3ecd227e6942aee984f50165aa7e43d495a236c2889630413751a8cab47da
       (local Hardhat node -- no public explorer; Arc mainnet explorer URL is an unverified placeholder, see src/params.js ARC_EXPLORER_TX_URL)
   [VERIFIED] mint router USDC (so it can pay out swap proceeds on default)
-      block 46, tx 0xdf52f64d6b65ff3bcf2e2f462b149e72d4b4504030af7b572a5001ec6af22cec
+      block 45, tx 0xd31551319a7e88648e11cb4c974c7658c169a41f461d0d084d067e274879c83a
       (local Hardhat node -- no public explorer; Arc mainnet explorer URL is an unverified placeholder, see src/params.js ARC_EXPLORER_TX_URL)
   [VERIFIED] mint house USDC (so it can cover payDeficit() if the sale falls short)
-      block 47, tx 0x72ea2e2a0548358cf2cc18195ced14802f46c55d8c7d4f4aa5cba65484eeaec2
+      block 46, tx 0xd9c404819d108a210f9e8afbcd3d0f43d57511451a5f45e2f136c23862dfc24a
       (local Hardhat node -- no public explorer; Arc mainnet explorer URL is an unverified placeholder, see src/params.js ARC_EXPLORER_TX_URL)
 
 == KYC AND FIFO LENDER QUEUE ==
   approved: lender1, lender2, borrower. house/keeper are not approved.
   unapproved address refused from the queue: lender not KYC-approved
   [VERIFIED] mint lender1 principal
-      block 48, tx 0x8ee7cf6b25927f8e9304141b64a58ca62ff6bd2b52103a197853eb767f9ff7cb
+      block 47, tx 0x3d87c92c930e1dd4fd1b0853ae5543892dfed5587896bfe96bc0229189d21204
       (local Hardhat node -- no public explorer; Arc mainnet explorer URL is an unverified placeholder, see src/params.js ARC_EXPLORER_TX_URL)
   lender1 funded 1000.000000 USDC -> FIFO rank #1
   [VERIFIED] mint lender2 principal
-      block 49, tx 0x03aa379602278577aef14d8a6de7fe0b25a272ea40e21cf9afb267e64d5263f3
+      block 48, tx 0x30cb2ea5ec795c731bdcadc162da0783eb36a6d04d6af456c4e4eb274f5ff2a8
       (local Hardhat node -- no public explorer; Arc mainnet explorer URL is an unverified placeholder, see src/params.js ARC_EXPLORER_TX_URL)
   lender2 funded 1000.000000 USDC -> FIFO rank #2
   rank #1 serves the loan: lender1 (0x90f79bf6eb2c4f870365e785982e1f101e93b906); 1 still waiting
 
 == QUOTE -> LOCK (the exact unsigned payloads /loan/request returns, signed and sent here by the demo wallets) ==
-  lender signs the exact loan terms (EIP-712): 0xd7ce9ab808d9d88242... -- without this, lock() refuses to touch the lender's USDC
+  lender-signed default-sale floor (minProceeds): 2800.014000 USDC (70% of quote) -- enforced on-chain in settle()
+  lender signs the exact loan terms (EIP-712): 0xa2e0bbb72db910693f... -- without this, lock() refuses to touch the lender's USDC
   [VERIFIED] lender approves LoanEscrow for 1000.000000 USDC (revocable FIFO commitment)
-      block 50, tx 0x7f431b7a4c8febab92a0d8143e773ef1f3e7f2926f86e1b8ac93ebd52911b0fa
+      block 49, tx 0x1e59da3a7cc3c49981e2ad3a75511f6e30af3709c6cf7be79f82d6eca7f660f2
       (local Hardhat node -- no public explorer; Arc mainnet explorer URL is an unverified placeholder, see src/params.js ARC_EXPLORER_TX_URL)
   [VERIFIED] borrower approves LoanEscrow for collateral
-      block 51, tx 0x1b3f00b73a41b1330ae1052d718cac23607e71e785e3cc65e1593e79a47230ea
+      block 50, tx 0x710a5976d135eba5cb4fadd60b8ccefeec245688e469ca9e7802fbc629bba6f1
       (local Hardhat node -- no public explorer; Arc mainnet explorer URL is an unverified placeholder, see src/params.js ARC_EXPLORER_TX_URL)
   [VERIFIED] borrower locks 0.066667 cirBTC -- ATOMIC: collateral in, 975.000000 USDC lender -> borrower, 25.000000 USDC fee lender -> house
-      block 52, tx 0x6f3d0bf1bedff79e86ad2c3eeefdf61f5654d9284edc9489a6a062ee81a87a75
+      block 51, tx 0xdf5abecf873395af639a865d1c5286c681248b1b442d8f701cf1070c79c74203
       (local Hardhat node -- no public explorer; Arc mainnet explorer URL is an unverified placeholder, see src/params.js ARC_EXPLORER_TX_URL)
   (24 h IP limit starts here, after this validated lock, in the real HTTP server)
 
-Outcome at the term:
-  1) Borrower repays in full
-  2) Default, sale in DEFICIT (house pays the difference)
-  3) Default, sale with EXCESS (house keeps it)
+Outcome at the term: 3) Default, sale with EXCESS (house keeps it)
 
 Default. Modelled on-chain sale price 66000.000000 (+10% vs quoted) on 0.066667 cirBTC
   Expected settlement, line by line (USDC):
@@ -378,14 +371,14 @@ Default. Modelled on-chain sale price 66000.000000 (+10% vs quoted) on 0.066667 
     House keeps the excess     3386.213781
     Borrower receives          0.000000  (collateral is lost; the loan principal is not repaid)
   [VERIFIED] set mock DEX rate so the swap clears at ~66000.000000 USDC per cirBTC
-      block 53, tx 0x9dc97015e708273f47488d55be1ba4e5d0dedb7c29a21a72d04f321b53d6c62d
+      block 52, tx 0x35d78294259787cd284b35dee0e6edf23969cef2a14ef97c3bd63df54e32c026
       (local Hardhat node -- no public explorer; Arc mainnet explorer URL is an unverified placeholder, see src/params.js ARC_EXPLORER_TX_URL)
   finish-after: 16s of simulated time remaining
   finish-after: 11s of simulated time remaining
   finish-after: 6s of simulated time remaining
   finish-after: 1s of simulated time remaining
-  [VERIFIED] settle() -- permissionless: this demo's "keeper" account pays gas only, holds no funds, has no special contract permission
-      block 58, tx 0xe39943f4324d2a73a6923fd35c1ab69b64310c01ac1f701f0e0965a116ca9251
+  [VERIFIED] settle() by the lender (24 h lender/house priority window after maturity; anyone may call afterwards) -- fixed route [cirBTC, USDC], floor = max(caller min, lender-signed minProceeds)
+      block 57, tx 0x06caac49256f1937fc59c2d40372fbc48237b78bb692dde57784bb30d30ea823
       (local Hardhat node -- no public explorer; Arc mainnet explorer URL is an unverified placeholder, see src/params.js ARC_EXPLORER_TX_URL)
 
 == FINAL BALANCES (re-read on-chain; mock USDC) ==

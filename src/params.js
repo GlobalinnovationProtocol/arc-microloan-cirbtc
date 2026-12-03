@@ -5,6 +5,11 @@ export const TERM_DAYS = 42;
 export const ANNUAL_INTEREST_RATE = 0.12;
 export const PRICE_MAX_DEVIATION = 0.0025;
 export const PRICE_MIN_INTERVAL_SECONDS = 60;
+// Default-sale floor the lender signs into LoanTerms.minProceeds: whole collateral at the quote
+// price minus this tolerance. At 25% LTV the floor still covers usdcDue ~2.8x; a collapse below it
+// leaves the loan unsettled (cancel() after cancelAfter) rather than dumping the collateral for
+// nothing -- a disclosed design choice for the auditor to weigh.
+export const SETTLE_MIN_PROCEEDS_TOLERANCE = 0.30;
 export const IP_WINDOW_MS = 24 * 60 * 60 * 1000;
 export const DAILY_LOAN_CAP = 300;
 export const CLEANUP_INTERVAL_MS = 300000;

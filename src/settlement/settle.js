@@ -1,6 +1,6 @@
 import { Interface } from "ethers";
 import { quote } from "../loan.js";
-import { PRICE_MAX_DEVIATION, USDC_ADDRESS, USDC_DECIMALS } from "../params.js";
+import { PRICE_MAX_DEVIATION, USDC_DECIMALS } from "../params.js";
 import { collateralUnits, escrowContract, loanIdFromString, loanRepaid } from "../chain.js";
 
 const escrowInterface = new Interface([
@@ -24,7 +24,7 @@ const escrowInterface = new Interface([
 // throws before a terminal status is set, the session stays "collateral_locked" and the
 // caller's sweep naturally retries it next cycle.
 export async function runSettlement(session, { keeper, provider, priceProviders, dexDeadlineSeconds = 900 } = {}) {
-  const { collateralSymbol, collateralToken, fulfillment } = session;
+  const { collateralSymbol, fulfillment } = session;
   const loanIdBytes32 = loanIdFromString(session.loanId);
 
   if (await loanRepaid(loanIdBytes32, provider)) {
@@ -41,11 +41,12 @@ export async function runSettlement(session, { keeper, provider, priceProviders,
   const ceilingUsdc = collateralAmount * stablePrice;
   const floorUsdc = ceilingUsdc * (1 - PRICE_MAX_DEVIATION);
   const amountOutMinimumWei = collateralUnits(floorUsdc, USDC_DECIMALS);
-  const path = [collateralToken, USDC_ADDRESS];
   const deadline = Math.floor(Date.now() / 1000) + dexDeadlineSeconds;
 
+  // Route is fixed on-chain to [collateralToken, usdc]; the contract also enforces the lender-signed
+  // minProceeds floor, so this caller-side minimum can only tighten it, never loosen it.
   const contract = escrowContract(keeper);
-  const tx = await contract.settle(loanIdBytes32, fulfillment, amountOutMinimumWei, path, deadline);
+  const tx = await contract.settle(loanIdBytes32, fulfillment, amountOutMinimumWei, deadline);
   const receipt = await tx.wait();
 
   let proceedsWei = 0n;

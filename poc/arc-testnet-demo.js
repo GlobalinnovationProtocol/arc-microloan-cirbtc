@@ -86,7 +86,8 @@ const { condition, fulfillment } = createCollateralCondition();
 const base = await latestBlockTime(); const finishAfter = base + FINISH_AFTER_S; const cancelAfter = finishAfter + CANCEL_AFTER_S;
 const loanIdStr = `arc-testnet-${Date.now()}`; const loanId = loanIdFromString(loanIdStr);
 const principalWei = collateralUnits(terms.principal, UD); const feeWei = collateralUnits(terms.issuanceFee, UD);
-const loanTerms = { loanId, borrower: borrower.address, lender: deployer.address, collateralAmount: collateralWei, principal: principalWei, issuanceFee: feeWei, usdcDue: dueWei, conditionHash: condition, finishAfter, cancelAfter, deadline: base + 3600 };
+const loanTerms = { loanId, borrower: borrower.address, lender: deployer.address, collateralAmount: collateralWei, principal: principalWei, issuanceFee: feeWei, usdcDue: dueWei, minProceeds: collateralUnits(Math.floor(terms.collateralAmount * second.price * (CHOICE === "2" ? 0.15 : 0.70) * 1e6) / 1e6, UD), conditionHash: condition, finishAfter, cancelAfter, deadline: base + 3600 };
+console.log(`  lender-signed default-sale floor (minProceeds): ${formatUnits(loanTerms.minProceeds, UD)} USDC (${CHOICE === "2" ? "15% of quote, so a deficit sale is possible in this demo" : "70% of quote"}) -- enforced on-chain in settle()`);
 const typed = loanTermsTypedData(loanTerms, { escrowAddress: cfg.escrow, chainId: cfg.chainId });
 const lenderSignature = await deployer.signTypedData(typed.domain, typed.types, typed.message);
 console.log(`  lender signs the exact loan terms (EIP-712): ${lenderSignature.slice(0, 20)}...`);
@@ -111,7 +112,7 @@ if (CHOICE === "1") {
   console.log(`  expected: lender ${money(outcome.lenderReceives)} | house pays ${money(outcome.houseAbsorbs)} | house keeps ${money(outcome.houseKeepsExcess)}`);
   await send("set mock DEX rate", router.setRate(collateralUnits(salePrice, UD) * 10n ** BigInt(18 - CD), f));
   for (let now = await latestBlockTime(); now < finishAfter; now = await latestBlockTime()) { console.log(`  waiting for maturity: ${finishAfter - now}s`); await sleep(10000); }
-  await send("settle() -- permissionless, keeper pays gas only", escrow.settle(loanId, fulfillment, 0n, [cfg.collateral, cfg.usdc], finishAfter + 900, f));
+  await send("settle() by the lender (priority window) -- fixed route, lender-signed floor enforced on-chain", escrow.settle(loanId, fulfillment, 0n, finishAfter + 900, f));
   const deficit = await escrow.deficits(loanId);
   if (deficit > 0n) {
     console.log(`  DeficitRecorded: ${formatUnits(deficit, UD)} USDC`);

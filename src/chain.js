@@ -3,16 +3,17 @@ import { ARC_CHAIN_ID, ARC_RPC_URL, ESCROW_CONTRACT_ADDRESS, USDC_ADDRESS } from
 
 // Minimal ABI: only the pieces this server needs to encode calls and parse events/receipts.
 // Mirrors contracts/LoanEscrow.sol exactly -- keep in sync if the contract changes.
-const LOAN_TERMS_TUPLE = "(bytes32 loanId, address borrower, address lender, uint256 collateralAmount, uint256 principal, uint256 issuanceFee, uint256 usdcDue, bytes32 conditionHash, uint64 finishAfter, uint64 cancelAfter, uint256 deadline)";
+const LOAN_TERMS_TUPLE = "(bytes32 loanId, address borrower, address lender, uint256 collateralAmount, uint256 principal, uint256 issuanceFee, uint256 usdcDue, uint256 minProceeds, bytes32 conditionHash, uint64 finishAfter, uint64 cancelAfter, uint256 deadline)";
 export const ESCROW_ABI = [
   `function lock(${LOAN_TERMS_TUPLE} terms, bytes lenderSignature)`,
   "function repay(bytes32 loanId)",
-  "function settle(bytes32 loanId, bytes32 preimage, uint256 amountOutMinimum, address[] path, uint256 deadline)",
+  "function settle(bytes32 loanId, bytes32 preimage, uint256 amountOutMinimum, uint256 deadline)",
   "function payDeficit(bytes32 loanId)",
   "function cancel(bytes32 loanId)",
-  "function loans(bytes32 loanId) view returns (address borrower, address lender, uint256 collateralAmount, uint256 usdcDue, bytes32 conditionHash, uint64 finishAfter, uint64 cancelAfter, uint8 status)",
+  "function loans(bytes32 loanId) view returns (address borrower, address lender, uint256 collateralAmount, uint256 usdcDue, uint256 minProceeds, bytes32 conditionHash, uint64 finishAfter, uint64 cancelAfter, uint8 status)",
   "function house() view returns (address)",
   "function collateralToken() view returns (address)",
+  "function SETTLE_PRIORITY_WINDOW() view returns (uint64)",
   "event Locked(bytes32 indexed loanId, address indexed borrower, address indexed lender, address collateralToken, uint256 collateralAmount)",
   "event Funded(bytes32 indexed loanId, address indexed lender, uint256 principal, uint256 issuanceFee)",
   "event Repaid(bytes32 indexed loanId)",
@@ -24,13 +25,13 @@ export const LOAN_TERMS_TYPES = {
   LoanTerms: [
     { name: "loanId", type: "bytes32" }, { name: "borrower", type: "address" }, { name: "lender", type: "address" },
     { name: "collateralAmount", type: "uint256" }, { name: "principal", type: "uint256" }, { name: "issuanceFee", type: "uint256" },
-    { name: "usdcDue", type: "uint256" }, { name: "conditionHash", type: "bytes32" }, { name: "finishAfter", type: "uint64" },
+    { name: "usdcDue", type: "uint256" }, { name: "minProceeds", type: "uint256" }, { name: "conditionHash", type: "bytes32" }, { name: "finishAfter", type: "uint64" },
     { name: "cancelAfter", type: "uint64" }, { name: "deadline", type: "uint256" },
   ],
 };
 
 export function loanTermsDomain(escrowAddress = ESCROW_CONTRACT_ADDRESS, chainId = ARC_CHAIN_ID) {
-  return { name: "LoanEscrow", version: "3", chainId, verifyingContract: escrowAddress };
+  return { name: "LoanEscrow", version: "4", chainId, verifyingContract: escrowAddress };
 }
 
 // What the lender's wallet is asked to sign (eth_signTypedData_v4). BigInts are serialised as strings.

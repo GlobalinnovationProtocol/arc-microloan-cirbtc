@@ -21,7 +21,7 @@ then shows every transaction as `[VERIFIED]` with block number and hash, and end
 ## What to say while it runs (30 seconds per point)
 1. Product: 1000 USDC fixed loans, 42 days, 2.5 % fee, 12 %/yr, 25 % LTV, collateral = cirBTC only, KYC on both sides, FIFO lenders.
 2. Non-custodial: the server only returns unsigned calldata; `LoanEscrow` (221 lines, immutable, no admin) holds collateral.
-3. `settle()` is permissionless and sells through a DEX with a minimum-output floor; a shortfall is recorded and paid by the house manually (`payDeficit`).
+3. `settle()` sells through the DEX on a fixed route [cirBTC, USDC] with an on-chain floor the lender signed (`minProceeds`); lender and house have a 24 h priority window after maturity, then anyone may call; a shortfall is recorded and paid by the house manually (`payDeficit`).
 4. Arc-native: USDC `0x3600…0000` for gas and loans, cirBTC `0x171A…bAA0` (mainnet) verified on-chain; the server refuses to start if the token address has no code.
 5. Honest limits: no DEX router or price oracle is published for Arc yet (demo uses a fixed price and a mock router); external audit pending; `cancel()` limitation disclosed.
 

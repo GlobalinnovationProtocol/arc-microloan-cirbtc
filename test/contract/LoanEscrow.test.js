@@ -32,6 +32,8 @@ const RATE_SCALE = 10n ** 10n; // 18 - 8 decimals (see MockDexRouter rate conven
 const START = ethers.parseUnits("10000", 6);       // USDC each party starts with
 const PRINCIPAL = ethers.parseUnits("1000", 6);
 const FEE = ethers.parseUnits("25", 6);
+// Default-sale floor the lender signs: 2000 collateral at the quote price 2 USDC minus 30% = 2800 USDC.
+const MIN_PROCEEDS = ethers.parseUnits("2800", 6);
 
 function loanId(label) {
   return ethers.keccak256(ethers.toUtf8Bytes(label));
@@ -43,16 +45,16 @@ function condition() {
   return { preimage: ethers.hexlify(preimage), hash };
 }
 
-async function signedTerms({ escrow, borrower, lender }, { id, collateralAmount, usdcDue, principal = PRINCIPAL, fee = FEE, finishIn = DAY, cancelGrace = 3 * DAY, deadlineIn = DAY, signer = lender, lenderAddress }) {
+async function signedTerms({ escrow, borrower, lender }, { id, collateralAmount, usdcDue, principal = PRINCIPAL, fee = FEE, minProceeds, finishIn = DAY, cancelGrace = 3 * DAY, deadlineIn = DAY, signer = lender, lenderAddress }) {
   const { preimage, hash } = condition();
   const now = await ethers.provider.getBlock("latest").then((b) => b.timestamp);
   const finishAfter = now + finishIn;
   const cancelAfter = finishAfter + cancelGrace;
   const terms = {
     loanId: id, borrower: await borrower.getAddress(), lender: lenderAddress ?? await lender.getAddress(), collateralAmount,
-    principal, issuanceFee: fee, usdcDue, conditionHash: hash, finishAfter, cancelAfter, deadline: now + deadlineIn,
+    principal, issuanceFee: fee, usdcDue, minProceeds: minProceeds ?? MIN_PROCEEDS, conditionHash: hash, finishAfter, cancelAfter, deadline: now + deadlineIn,
   };
-  const domain = { name: "LoanEscrow", version: "3", chainId: (await ethers.provider.getNetwork()).chainId, verifyingContract: await escrow.getAddress() };
+  const domain = { name: "LoanEscrow", version: "4", chainId: (await ethers.provider.getNetwork()).chainId, verifyingContract: await escrow.getAddress() };
   const signature = await signer.signTypedData(domain, LOAN_TERMS_TYPES, terms);
   return { terms, signature, preimage, finishAfter, cancelAfter };
 }
@@ -178,9 +180,8 @@ describe("LoanEscrow", () => {
     await ethers.provider.send("evm_setNextBlockTimestamp", [finishAfter + 1]);
     await ethers.provider.send("evm_mine", []);
 
-    const path = [await f.collateral.getAddress(), await f.usdc.getAddress()];
     const deadline = finishAfter + DAY;
-    await expect(f.escrow.connect(f.keeper).settle(id, preimage, 0n, path, deadline))
+    await expect(f.escrow.connect(f.lender).settle(id, preimage, 0n, deadline))
       .to.emit(f.escrow, "Settled");
 
     expect(await f.usdc.balanceOf(await f.lender.getAddress())).to.equal(START - PRINCIPAL + usdcDue);
@@ -192,21 +193,22 @@ describe("LoanEscrow", () => {
 
   it("lock -> default -> settle with deficit -> payDeficit: lender gets the shortfall only when the house pays it", async () => {
     const f = await deployFixture();
-    await f.router.setRate(ethers.parseUnits("0.1", 6) * RATE_SCALE); // 1 collateral -> 0.1 USDC (collapsed price)
+    // Price collapses 60%: 2000 collateral * 0.8 = 1600 USDC, above the lender's 30%-tolerance floor only
+    // if the floor is lowered to match -- the lender signs the floor they accept at quote time.
+    await f.router.setRate(ethers.parseUnits("0.4", 6) * RATE_SCALE); // 1 collateral -> 0.4 USDC (worth 800 USDC)
     const id = loanId("default-deficit-1");
-    const collateralAmount = ethers.parseUnits("2000", 8); // worth 200 USDC at rate 0.1
+    const collateralAmount = ethers.parseUnits("2000", 8);
     const usdcDue = ethers.parseUnits("1013.808219", 6);
-    const { preimage, finishAfter, tx } = await lockLoan(f, { id, collateralAmount, usdcDue });
+    const { preimage, finishAfter, tx } = await lockLoan(f, { id, collateralAmount, usdcDue, minProceeds: ethers.parseUnits("700", 6) });
     await tx;
 
     await ethers.provider.send("evm_setNextBlockTimestamp", [finishAfter + 1]);
     await ethers.provider.send("evm_mine", []);
 
-    const path = [await f.collateral.getAddress(), await f.usdc.getAddress()];
-    await expect(f.escrow.connect(f.keeper).settle(id, preimage, 0n, path, finishAfter + DAY))
+    await expect(f.escrow.connect(f.house).settle(id, preimage, 0n, finishAfter + DAY))
       .to.emit(f.escrow, "DeficitRecorded");
 
-    const proceeds = ethers.parseUnits("200", 6);
+    const proceeds = ethers.parseUnits("800", 6);
     expect(await f.usdc.balanceOf(await f.lender.getAddress())).to.equal(START - PRINCIPAL + proceeds);
     const shortfall = usdcDue - proceeds;
     expect(await f.escrow.deficits(id)).to.equal(shortfall);
@@ -239,7 +241,7 @@ describe("LoanEscrow", () => {
     await expect(f.escrow.cancel(id)).to.be.revertedWith("not locked");
   });
 
-  it("settle() rejects a loan that has not yet matured, a wrong preimage, and a path not ending in USDC", async () => {
+  it("settle() rejects a loan that has not yet matured and a wrong preimage", async () => {
     const f = await deployFixture();
     const id = loanId("guard-1");
     const collateralAmount = ethers.parseUnits("2000", 8);
@@ -247,16 +249,67 @@ describe("LoanEscrow", () => {
     const { preimage, finishAfter, tx } = await lockLoan(f, { id, collateralAmount, usdcDue });
     await tx;
 
-    const path = [await f.collateral.getAddress(), await f.usdc.getAddress()];
-    await expect(f.escrow.settle(id, preimage, 0n, path, finishAfter + DAY)).to.be.revertedWith("not matured");
+    await expect(f.escrow.connect(f.lender).settle(id, preimage, 0n, finishAfter + DAY)).to.be.revertedWith("not matured");
 
     await ethers.provider.send("evm_setNextBlockTimestamp", [finishAfter + 1]);
     await ethers.provider.send("evm_mine", []);
 
-    await expect(f.escrow.settle(id, ethers.hexlify(ethers.randomBytes(32)), 0n, path, finishAfter + DAY))
+    await expect(f.escrow.connect(f.lender).settle(id, ethers.hexlify(ethers.randomBytes(32)), 0n, finishAfter + DAY))
       .to.be.revertedWith("bad preimage");
-    await expect(f.escrow.settle(id, preimage, 0n, [await f.collateral.getAddress(), await f.collateral.getAddress()], finishAfter + DAY))
-      .to.be.revertedWith("bad path");
+  });
+
+  it("settle(): the swap route is fixed on-chain -- there is no path parameter for a caller to route through a token they control (external report 2026-12-03)", async () => {
+    const f = await deployFixture();
+    const fragment = f.escrow.interface.getFunction("settle");
+    expect(fragment.inputs.map((i) => i.type)).to.deep.equal(["bytes32", "bytes32", "uint256", "uint256"]);
+    // The router receives exactly [collateralToken, usdc]: the mock records the path it was called with.
+    await f.router.setRate(ethers.parseUnits("2", 6) * RATE_SCALE);
+    const id = loanId("route-1");
+    const { preimage, finishAfter, tx } = await lockLoan(f, { id, collateralAmount: ethers.parseUnits("2000", 8), usdcDue: ethers.parseUnits("1013.808219", 6) });
+    await tx;
+    await ethers.provider.send("evm_setNextBlockTimestamp", [finishAfter + 1]);
+    await ethers.provider.send("evm_mine", []);
+    await f.escrow.connect(f.lender).settle(id, preimage, 0n, finishAfter + DAY);
+    expect(await f.router.lastPath(0)).to.equal(await f.collateral.getAddress());
+    expect(await f.router.lastPath(1)).to.equal(await f.usdc.getAddress());
+    expect(await f.router.lastPathLength()).to.equal(2n);
+  });
+
+  it("settle(): a caller cannot sell below the lender-signed minProceeds floor, even with amountOutMinimum = 0 (external report 2026-12-03)", async () => {
+    const f = await deployFixture();
+    await f.router.setRate(ethers.parseUnits("0.1", 6) * RATE_SCALE); // crash: 2000 collateral -> 200 USDC, far below the 2800 floor
+    const id = loanId("floor-1");
+    const collateralAmount = ethers.parseUnits("2000", 8);
+    const usdcDue = ethers.parseUnits("1013.808219", 6);
+    const { preimage, finishAfter, tx } = await lockLoan(f, { id, collateralAmount, usdcDue });
+    await tx;
+    await ethers.provider.send("evm_setNextBlockTimestamp", [finishAfter + 1]);
+    await ethers.provider.send("evm_mine", []);
+
+    await expect(f.escrow.connect(f.house).settle(id, preimage, 0n, finishAfter + DAY)).to.be.reverted; // router: insufficient output amount
+    expect(Number((await f.escrow.loans(id)).status)).to.equal(1 /* still Locked */);
+    expect(await f.collateral.balanceOf(await f.escrow.getAddress())).to.equal(collateralAmount, "collateral untouched");
+
+    // Once the market is back above the floor, the same call settles normally.
+    await f.router.setRate(ethers.parseUnits("1.5", 6) * RATE_SCALE); // 3000 USDC >= 2800 floor
+    await expect(f.escrow.connect(f.house).settle(id, preimage, 0n, finishAfter + DAY)).to.emit(f.escrow, "Settled");
+  });
+
+  it("settle(): only the lender or the house may settle during the 24 h priority window; anyone may afterwards (external report 2026-12-03)", async () => {
+    const f = await deployFixture();
+    await f.router.setRate(ethers.parseUnits("2", 6) * RATE_SCALE);
+    const id = loanId("window-1");
+    const { preimage, finishAfter, tx } = await lockLoan(f, { id, collateralAmount: ethers.parseUnits("2000", 8), usdcDue: ethers.parseUnits("1013.808219", 6) });
+    await tx;
+    await ethers.provider.send("evm_setNextBlockTimestamp", [finishAfter + 1]);
+    await ethers.provider.send("evm_mine", []);
+
+    await expect(f.escrow.connect(f.keeper).settle(id, preimage, 0n, finishAfter + 2 * DAY)).to.be.revertedWith("lender/house priority window");
+    await expect(f.escrow.connect(f.borrower).settle(id, preimage, 0n, finishAfter + 2 * DAY)).to.be.revertedWith("lender/house priority window");
+
+    await ethers.provider.send("evm_setNextBlockTimestamp", [finishAfter + DAY + 1]);
+    await ethers.provider.send("evm_mine", []);
+    await expect(f.escrow.connect(f.keeper).settle(id, preimage, 0n, finishAfter + 2 * DAY)).to.emit(f.escrow, "Settled");
   });
 
   it("a second lock() with the same loanId is refused (no overwrite of an in-flight loan)", async () => {

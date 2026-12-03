@@ -7,7 +7,7 @@ import { createCollateralCondition } from "./escrow.js";
 import { LoanSessionStore } from "./loanSession.js";
 import {
   ARC_CHAIN_ID, CLEANUP_INTERVAL_MS, COLLATERAL_SYMBOL, COLLATERAL_TOKENS, ESCROW_CONTRACT_ADDRESS, ESCROW_GRACE_SECONDS, LOAN_REQUEST_TTL_MS,
-  MAX_BODY_BYTES, PRICE_MIN_INTERVAL_SECONDS, PRINCIPAL_USDC, TERM_DAYS, USDC_DECIMALS,
+  MAX_BODY_BYTES, PRICE_MIN_INTERVAL_SECONDS, PRINCIPAL_USDC, SETTLE_MIN_PROCEEDS_TOLERANCE, TERM_DAYS, USDC_DECIMALS,
 } from "./params.js";
 import {
   buildLockCalldata, buildRepaymentCalldata, collateralUnits, fifoLenders as chainFifoLenders, getProvider,
@@ -57,7 +57,7 @@ export function createLoanServer({
   // The exact LoanTerms struct the contract hashes; built from the session so the lender signs what lock() will see.
   const sessionTerms = (s) => ({
     loanId: loanIdFromString(s.loanId), borrower: s.borrower, lender: s.lender, collateralAmount: s.collateralAmountWei,
-    principal: s.principalWei, issuanceFee: s.issuanceFeeWei, usdcDue: s.usdcDueWei, conditionHash: s.condition,
+    principal: s.principalWei, issuanceFee: s.issuanceFeeWei, usdcDue: s.usdcDueWei, minProceeds: s.minProceedsWei, conditionHash: s.condition,
     finishAfter: s.finishAfter, cancelAfter: s.cancelAfter, deadline: s.deadline,
   });
 
@@ -186,11 +186,14 @@ export function createLoanServer({
         const collateralAmountWei = collateralUnits(terms.collateralAmount, token.decimals);
         const issuanceFeeWei = collateralUnits(terms.issuanceFee, USDC_DECIMALS);
         const usdcDueWei = collateralUnits(terms.principal + terms.interest, USDC_DECIMALS);
+        // Lender-signed floor for a default sale: the whole collateral at the quote price minus the
+        // tolerance the lender accepts. Enforced on-chain in settle(), whoever calls it.
+        const minProceedsWei = collateralUnits(Math.floor(terms.collateralAmount * second.price * (1 - SETTLE_MIN_PROCEEDS_TOLERANCE) * 1e6) / 1e6, USDC_DECIMALS);
         const finishAfter = second.closeTime + TERM_DAYS * 24 * 60 * 60;
         const cancelAfter = finishAfter + ESCROW_GRACE_SECONDS;
         const deadline = second.closeTime + Math.floor(LOAN_REQUEST_TTL_MS / 1000);
         const loanId = sessions.create({
-          lender, borrower, house, collateralSymbol, collateralToken: token.address, collateralAmountWei, principalWei, issuanceFeeWei, usdcDueWei,
+          lender, borrower, house, collateralSymbol, collateralToken: token.address, collateralAmountWei, principalWei, issuanceFeeWei, usdcDueWei, minProceedsWei,
           condition, fulfillment, finishAfter, cancelAfter, deadline,
         });
         const loanTerms = sessionTerms(sessions.get(loanId));

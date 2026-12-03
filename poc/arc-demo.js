@@ -24,7 +24,7 @@ import { PRICE_MIN_INTERVAL_SECONDS } from "../src/params.js";
 const COLLATERAL_INFO = {
   cirBTC: { name: "Mock cirBTC", decimals: 8, demoPrice: 60000 },
 };
-const RPC_URL = "http://127.0.0.1:8545";
+const RPC_URL = process.env.DEMO_RPC_URL ?? "http://127.0.0.1:8545";
 const EXPLORER = "(local Hardhat node -- no public explorer; Arc mainnet explorer URL is an unverified placeholder, see src/params.js ARC_EXPLORER_TX_URL)";
 const DEMO_COLLATERAL_SYMBOL = process.env.DEMO_COLLATERAL_SYMBOL ?? "cirBTC";
 if (!COLLATERAL_INFO[DEMO_COLLATERAL_SYMBOL]) {
@@ -175,11 +175,18 @@ const finishAfter = base + FINISH_AFTER_S;
 const cancelAfter = finishAfter + CANCEL_AFTER_S;
 const loanId = loanIdFromString(`demo-${Date.now()}`);
 
+// Outcome is chosen up front so the lender can sign a matching default-sale floor: a 25% LTV loan can only end in a
+// DEFICIT if the lender accepted a floor below the debt (here 0.15 x quote); with the default 70% floor the sale is refused.
+const choice = (process.env.DEMO_CHOICE ?? (await rl.question("Outcome at the term: 1) Borrower repays  2) Default, sale in DEFICIT  3) Default, sale with EXCESS -- choose 1, 2 or 3: "))).trim();
+if (!["1", "2", "3"].includes(choice)) { console.log("Invalid choice."); process.exit(1); }
+const FLOOR_FACTOR = choice === "2" ? 0.15 : 0.70;
 const loanTerms = {
   loanId, borrower: borrowerAddr, lender: lenderAddr, collateralAmount: collateralAmountWei,
   principal: collateralUnits(terms.principal, USDC_DECIMALS_DEMO), issuanceFee: collateralUnits(terms.issuanceFee, USDC_DECIMALS_DEMO),
-  usdcDue: usdcDueWei, conditionHash: condition, finishAfter, cancelAfter, deadline: base + 3600,
+  usdcDue: usdcDueWei, minProceeds: collateralUnits(Math.floor(terms.collateralAmount * second.price * FLOOR_FACTOR * 1e6) / 1e6, USDC_DECIMALS_DEMO),
+  conditionHash: condition, finishAfter, cancelAfter, deadline: base + 3600,
 };
+console.log(`  lender-signed default-sale floor (minProceeds): ${money(terms.collateralAmount * second.price * FLOOR_FACTOR)} USDC (${Math.round(FLOOR_FACTOR * 100)}% of quote) -- enforced on-chain in settle()`);
 const chainId = (await provider.getNetwork()).chainId;
 const typed = loanTermsTypedData(loanTerms, { escrowAddress, chainId });
 const lenderSignature = await lenderSigner.signTypedData(typed.domain, typed.types, typed.message);
@@ -196,8 +203,7 @@ for (const [name, addr] of [["lender", lenderAddr], ["borrower", borrowerAddr], 
   startBalances[name] = await balance(usdc, addr);
 }
 
-console.log("\nOutcome at the term:\n  1) Borrower repays in full\n  2) Default, sale in DEFICIT (house pays the difference)\n  3) Default, sale with EXCESS (house keeps it)");
-const choice = (process.env.DEMO_CHOICE ?? (await rl.question("Choose 1, 2 or 3: "))).trim();
+console.log(`\nOutcome at the term: ${choice === "1" ? "1) Borrower repays in full" : choice === "2" ? "2) Default, sale in DEFICIT (house pays the difference)" : "3) Default, sale with EXCESS (house keeps it)"}`);
 
 async function waitUntilBlockTime(target, what) {
   for (;;) {
@@ -221,7 +227,7 @@ if (choice === "1") {
   // Rounded immediately: raw floating-point multiplication (e.g. 3000 * 1.1) can produce more
   // than 6 decimal digits (3300.0000000000005), which parseUnits (via collateralUnits below)
   // correctly refuses to silently truncate for a 6-decimal token like USDC.
-  const salePrice = Math.round(second.price * (choice === "2" ? 0.2 : 1.1) * 1e6) / 1e6;
+  const salePrice = Math.round(second.price * (choice === "2" ? 0.2 : 1.1) * 1e6) / 1e6; // -80% crash: allowed only because this lender signed a 15% floor; with the default 70% floor the sale would revert and the loan would stay unsettled
   const outcome = settleDefault({ collateralAmount: terms.collateralAmount, price: salePrice });
   lastOutcome = outcome;
   console.log(`\nDefault. Modelled on-chain sale price ${salePrice.toFixed(6)} (${choice === "2" ? "-80%" : "+10%"} vs quoted) on ${terms.collateralAmount} ${DEMO_COLLATERAL_SYMBOL}`);
@@ -240,12 +246,11 @@ if (choice === "1") {
     router.setRate(collateralUnits(salePrice, USDC_DECIMALS_DEMO) * rateScale));
 
   await waitUntilBlockTime(finishAfter, "finish-after");
-  const path = [collateralAddress, usdcAddress];
-  const deadline = finishAfter + 900;
+    const deadline = finishAfter + 900;
   const contract = escrowContract(keeper, escrowAddress);
   const settleReceipt = await send(
-    "settle() -- permissionless: this demo's \"keeper\" account pays gas only, holds no funds, has no special contract permission",
-    contract.settle(loanId, fulfillment, 0n, path, deadline),
+    "settle() by the lender (24 h lender/house priority window after maturity; anyone may call afterwards) -- fixed route [cirBTC, USDC], floor = max(caller min, lender-signed minProceeds)",
+    escrow.connect(lenderSigner).settle(loanId, fulfillment, 0n, deadline),
   );
   const deficit = await escrow.deficits(loanId);
   if (deficit > 0n) {

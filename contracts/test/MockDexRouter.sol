@@ -14,6 +14,12 @@ contract MockDexRouter {
     // rate is expressed as "amountOut per 1e18 amountIn", so a rate of 2e18 means 1 unit of
     // collateral sells for 2 units of output token (matching the quote-time collateral price).
     uint256 public rate = 1e18;
+    // Test visibility: the exact path the escrow asked for (lets tests prove the route is fixed).
+    address[] public lastPath;
+
+    function lastPathLength() external view returns (uint256) {
+        return lastPath.length;
+    }
 
     function setRate(uint256 newRate) external {
         rate = newRate;
@@ -26,6 +32,7 @@ contract MockDexRouter {
         address to,
         uint256 /* deadline */
     ) external returns (uint256[] memory amounts) {
+        lastPath = path;
         uint256 amountOut = (amountIn * rate) / 1e18;
         require(amountOut >= amountOutMin, "insufficient output amount");
         require(IMockERC20(path[0]).transferFrom(msg.sender, address(this), amountIn), "pull failed");

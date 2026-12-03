@@ -8,12 +8,12 @@ export class LoanSessionStore {
   #sessions = new Map();
 
   create({
-    lender, borrower, house, collateralSymbol, collateralToken, collateralAmountWei, principalWei, issuanceFeeWei, usdcDueWei,
+    lender, borrower, house, collateralSymbol, collateralToken, collateralAmountWei, principalWei, issuanceFeeWei, usdcDueWei, minProceedsWei,
     condition, fulfillment, finishAfter, cancelAfter, deadline,
   }) {
     const loanId = randomUUID();
     this.#sessions.set(loanId, {
-      loanId, lender, borrower, house, collateralSymbol, collateralToken, collateralAmountWei, principalWei, issuanceFeeWei, usdcDueWei,
+      loanId, lender, borrower, house, collateralSymbol, collateralToken, collateralAmountWei, principalWei, issuanceFeeWei, usdcDueWei, minProceedsWei,
       condition, fulfillment, finishAfter, cancelAfter, deadline, lenderSignature: null,
       status: "pending_collateral", createdAt: Date.now(),
     });

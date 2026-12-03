@@ -34,12 +34,26 @@ signature over the exact terms (loanId, borrower, lender, amounts, conditionHash
 ("nobody can spend a lender's allowance without the lender's signature...", "house and collateral token are fixed at
 deployment..."). Please re-verify independently; this is exactly the kind of gap the audit should look for.
 
+## Second external finding (2026-12-03) and fix in contract v4
+
+The same firm's monitoring (hackwatch) flagged, after an unrelated HyperEVM incident, that v3 `settle()` was permissionless
+with a caller-chosen swap `path` (only first/last token checked) and a caller-chosen `amountOutMinimum` (could be 0): at
+maturity anyone could route the whole collateral through a pool they control, book near-zero proceeds, pay the lender
+almost nothing and leave the house with the recorded deficit; they also noted the preimage is visible in the mempool, so
+an attacker could front-run the legitimate settle. Confirmed. Fix (v4): the route is fixed on-chain to
+`[collateralToken, usdc]` (no `path` parameter); the lender signs a default-sale floor `minProceeds` in `LoanTerms` and
+`settle()` enforces `max(amountOutMinimum, minProceeds)` plus a post-swap `proceeds >= floor` check; during
+`SETTLE_PRIORITY_WINDOW` (24 h after maturity) only the lender or the house may settle, afterwards anyone. Regression
+tests: three `settle()` tests dated 2026-12-03 in `test/contract/LoanEscrow.test.js`. Design consequence to weigh: if the
+market falls below the lender-signed floor the collateral is not force-sold; the loan stays Locked until the price
+recovers or `cancelAfter` returns it to the borrower (disclosed in `src/params.js` `SETTLE_MIN_PROCEEDS_TOLERANCE`).
+
 ## Audit emphasis, in priority order
 
 1. **`LoanEscrow.sol` - all funds flow here.**
    - `lock(LoanTerms, lenderSignature)`: EIP-712 digest (`hashLoanTerms`, domain name/version/chainId/contract), `_recover` malleability guards (low-s, v∈{27,28}, non-zero signer), signer == `t.lender`, `t.borrower == msg.sender`, `deadline`, replay (loanId uniqueness + status), reentrancy guard, `transferFrom` success checks on all three legs (collateral in, principal−fee lender→borrower, fee lender→house); `principal > issuanceFee`, `usdcDue ≥ principal`, `finishAfter < cancelAfter`. Immutables `house`, `collateralToken`, `usdc`, `dexRouter`.
    - `repay()`: atomicity of lender payment + collateral return; `only borrower`, `term over` boundary (`<=` vs `<`).
-   - `settle()`: permissionless; preimage check; path must start with the loan's collateral token and end in USDC; `amountOutMinimum` is caller-supplied (a keeper could pass 0: confirm this is acceptable or add a floor); excess/deficit accounting; router approval residue.
+   - `settle()`: fixed route `[collateralToken, usdc]`; floor = `max(amountOutMinimum, l.minProceeds)` and `proceeds >= floor`; 24 h lender/house priority window then permissionless; preimage check; excess/deficit accounting; router approval residue; behaviour when the market stays below the lender-signed floor (loan stays Locked, `cancel()` after `cancelAfter`).
    - `payDeficit()`: house-only, deficit zeroed before transfer.
    - `cancel()`: **disclosed limitation** - after `cancelAfter`, collateral returns to the defaulting borrower, not the house.
    - 8-decimal collateral (cirBTC) vs 6-decimal USDC: unit handling in `settle()` proceeds and in tests.

@@ -16,8 +16,9 @@ pragma solidity ^0.8.20;
 ///   2026-11-06: v2 accepted `lender` as a bare parameter -- fixed here.)
 /// - house and collateralToken are immutable: fees cannot be redirected and no foreign token can
 ///   be passed as collateral by calling the contract directly.
-/// - settle() is permissionless: any address (a keeper bot, the lender, anyone) can trigger
-///   default settlement once finishAfter has passed, paying their own gas. No operator hot
+/// - settle() sells through a FIXED route [collateralToken, usdc] with an on-chain floor the
+///   lender signed (minProceeds); the lender and the house have a 24 h priority window after
+///   maturity, then anyone may call it (paying their own gas, gaining no custody). No operator hot
 ///   wallet ever custodies loan funds in the common path.
 /// - repay() is on-chain and atomic: the borrower's principal+interest transfer to the lender
 ///   and the collateral's return happen in the same transaction, so there is no off-chain
@@ -43,6 +44,7 @@ contract LoanEscrow {
         address lender;
         uint256 collateralAmount;
         uint256 usdcDue; // principal + interest, fixed at lock time
+        uint256 minProceeds; // lender-signed floor for the default sale, in USDC units
         bytes32 conditionHash; // keccak256(preimage); mirrors the XRPL build's PREIMAGE-SHA-256 condition
         uint64 finishAfter; // loan maturity (unix seconds)
         uint64 cancelAfter; // grace-window fallback (unix seconds)
@@ -50,7 +52,9 @@ contract LoanEscrow {
     }
 
     /// Exact terms the lender signs (EIP-712). loanId is unique per loan (replay-safe together with
-    /// the status check); deadline bounds how long the signature stays usable.
+    /// the status check); deadline bounds how long the signature stays usable; minProceeds is the
+    /// least USDC the lender accepts from a default sale of the whole collateral (set by the server
+    /// from the quote-time price minus a tolerance), enforced on-chain in settle() whoever calls it.
     struct LoanTerms {
         bytes32 loanId;
         address borrower;
@@ -59,6 +63,7 @@ contract LoanEscrow {
         uint256 principal;
         uint256 issuanceFee;
         uint256 usdcDue;
+        uint256 minProceeds;
         bytes32 conditionHash;
         uint64 finishAfter;
         uint64 cancelAfter;
@@ -66,8 +71,12 @@ contract LoanEscrow {
     }
 
     bytes32 public constant LOAN_TERMS_TYPEHASH = keccak256(
-        "LoanTerms(bytes32 loanId,address borrower,address lender,uint256 collateralAmount,uint256 principal,uint256 issuanceFee,uint256 usdcDue,bytes32 conditionHash,uint64 finishAfter,uint64 cancelAfter,uint256 deadline)"
+        "LoanTerms(bytes32 loanId,address borrower,address lender,uint256 collateralAmount,uint256 principal,uint256 issuanceFee,uint256 usdcDue,uint256 minProceeds,bytes32 conditionHash,uint64 finishAfter,uint64 cancelAfter,uint256 deadline)"
     );
+    /// After maturity, only the lender or the house may settle during this window; afterwards anyone
+    /// may, so the lender is never stuck. Closes the "copy the preimage from the mempool and settle
+    /// first with a bad route" path reported 2026-12-03.
+    uint64 public constant SETTLE_PRIORITY_WINDOW = 24 hours;
     bytes32 public immutable DOMAIN_SEPARATOR;
 
     IERC20 public immutable usdc;
@@ -109,7 +118,7 @@ contract LoanEscrow {
             abi.encode(
                 keccak256("EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)"),
                 keccak256("LoanEscrow"),
-                keccak256("3"),
+                keccak256("4"),
                 block.chainid,
                 address(this)
             )
@@ -120,7 +129,7 @@ contract LoanEscrow {
         bytes32 structHash = keccak256(
             abi.encode(
                 LOAN_TERMS_TYPEHASH, t.loanId, t.borrower, t.lender, t.collateralAmount, t.principal, t.issuanceFee,
-                t.usdcDue, t.conditionHash, t.finishAfter, t.cancelAfter, t.deadline
+                t.usdcDue, t.minProceeds, t.conditionHash, t.finishAfter, t.cancelAfter, t.deadline
             )
         );
         return keccak256(abi.encodePacked("\x19\x01", DOMAIN_SEPARATOR, structHash));
@@ -137,6 +146,7 @@ contract LoanEscrow {
         require(t.lender != address(0) && t.lender != msg.sender, "bad lender");
         require(t.collateralAmount > 0 && t.usdcDue > 0, "zero amount");
         require(t.principal > t.issuanceFee && t.usdcDue >= t.principal, "bad principal");
+        require(t.minProceeds > 0, "zero min proceeds");
         require(block.timestamp <= t.deadline, "terms expired");
         require(t.finishAfter > block.timestamp, "finishAfter in the past");
         require(t.cancelAfter > t.finishAfter, "cancelAfter must follow finishAfter");
@@ -147,6 +157,7 @@ contract LoanEscrow {
             lender: t.lender,
             collateralAmount: t.collateralAmount,
             usdcDue: t.usdcDue,
+            minProceeds: t.minProceeds,
             conditionHash: t.conditionHash,
             finishAfter: t.finishAfter,
             cancelAfter: t.cancelAfter,
@@ -174,28 +185,37 @@ contract LoanEscrow {
         emit Repaid(loanId);
     }
 
-    /// Permissionless default settlement: anyone may call this once finishAfter has passed,
-    /// supplying the preimage and a DEX route. amountOutMinimum is this call's DeliverMin-style
-    /// floor -- the swap reverts rather than silently underfill. The caller (a keeper bot, the
-    /// lender, anyone) pays their own gas and gains no special custody or privilege.
+    /// Default settlement once finishAfter has passed. The swap route is fixed to
+    /// [collateralToken, usdc] and the output floor is max(caller's amountOutMinimum, the
+    /// lender-signed minProceeds), so no caller can sell the collateral through a pool they control
+    /// or accept a worthless price. During SETTLE_PRIORITY_WINDOW after maturity only the lender or
+    /// the house may call; afterwards anyone may (paying their own gas, gaining no custody), so the
+    /// lender is never dependent on the operator. (External report, 2026-12-03.)
     function settle(
         bytes32 loanId,
         bytes32 preimage,
         uint256 amountOutMinimum,
-        address[] calldata path,
         uint256 deadline
     ) external nonReentrant {
         Loan storage l = loans[loanId];
         require(l.status == Status.Locked, "not locked");
         require(block.timestamp >= l.finishAfter, "not matured");
+        require(
+            msg.sender == l.lender || msg.sender == house || block.timestamp >= l.finishAfter + SETTLE_PRIORITY_WINDOW,
+            "lender/house priority window"
+        );
         require(keccak256(abi.encodePacked(preimage)) == l.conditionHash, "bad preimage");
-        require(path.length >= 2 && path[0] == collateralToken && path[path.length - 1] == address(usdc), "bad path");
 
         l.status = Status.Settled;
         uint256 collateralAmount = l.collateralAmount;
+        uint256 floor = amountOutMinimum > l.minProceeds ? amountOutMinimum : l.minProceeds;
+        address[] memory path = new address[](2);
+        path[0] = collateralToken;
+        path[1] = address(usdc);
         _safeApprove(collateralToken, address(dexRouter), collateralAmount);
-        uint256[] memory amounts = dexRouter.swapExactTokensForTokens(collateralAmount, amountOutMinimum, path, address(this), deadline);
+        uint256[] memory amounts = dexRouter.swapExactTokensForTokens(collateralAmount, floor, path, address(this), deadline);
         uint256 proceeds = amounts[amounts.length - 1];
+        require(proceeds >= floor, "proceeds below floor");
 
         if (proceeds >= l.usdcDue) {
             _safeTransfer(address(usdc), l.lender, l.usdcDue);

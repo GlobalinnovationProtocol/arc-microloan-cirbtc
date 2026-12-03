@@ -17,7 +17,15 @@ Demo scaling (disclosed): principal 0.5 USDC instead of 1000 so faucet funds suf
 (2.5 % fee = 0.0125, 12 %/yr over 42 days = 0.006904 interest, 25 % LTV -> 0.000033 cirBTC at a fixed demo price of
 60 000 USDC/cirBTC). Maturity set to ~2 minutes instead of 42 days.
 
-## Contract v3 - lender EIP-712 signature, immutable house/collateral (2026-11-06)
+## Contract v4 - fixed swap route, lender-signed sale floor, 24 h settle priority (2026-12-03)
+
+Second external report (same firm, via their hackwatch monitoring): v3 `settle()` let any caller choose the swap path and
+a zero minimum output, so the collateral could be dumped through an attacker's pool at maturity (house left holding the
+deficit), and the preimage visible in the mempool allowed front-running. Fixed in v4: no `path` parameter (route fixed to
+`[cirBTC, USDC]`), `minProceeds` signed by the lender in `LoanTerms` and enforced on-chain, 24 h lender/house priority
+window. 14 Hardhat tests (3 new regression tests), 33 JS tests. v4 Testnet deployment: see table below once redeployed.
+
+## Contract v3 - lender EIP-712 signature, immutable house/collateral (2026-11-06) - SUPERSEDED by v4
 
 An external reviewer (KupiaSec) reported that v2's `lock()` accepted `lender` as a bare parameter, letting anyone drain a
 lender's USDC allowance against worthless collateral by calling the contract directly. Confirmed and fixed the same day:
